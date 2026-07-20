@@ -1,0 +1,23 @@
+{
+  "name": "@mommysgoodpuppy/openxr",
+  "version": "0.1.0",
+  "exports": "./mod.ts",
+  "imports": {
+    "@std/assert": "jsr:@std/assert@^1.0.19",
+    "@denosaurs/byte-type": "./research/byte_type_C/mod.ts",
+    "fast-xml-parser": "npm:fast-xml-parser@5.2.5"
+  },
+  "tasks": {
+    "bindgen": "deno run -A bindgen.ts",
+    "probe:headless": "deno run --allow-ffi --allow-read examples/headless_probe.ts",
+    "example:full-headless": "deno run --allow-ffi --allow-read examples/full_headless_session.ts",
+    "check": "deno check bindgen.ts mod.ts tests/*.ts examples/*.ts",
+    "test": "deno test -A"
+  },
+  "fmt": {
+    "lineWidth": 100,
+    "indentWidth": 2,
+    "semiColons": true
+  },
+  "exclude": ["research/"]
+}

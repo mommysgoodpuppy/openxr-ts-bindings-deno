@@ -1,7 +1,6 @@
 import * as OpenXR from "../mod.ts";
 
-const loaderPath = new URL("../openxr_loader.dll", import.meta.url);
-const loader = new OpenXR.OpenXRLoader(OpenXR.commandDefinitions, loaderPath);
+const loader = new OpenXR.OpenXRLoader(OpenXR.commandDefinitions);
 
 function enumerateExtensions(): string[] {
   const count = new Uint32Array(1);

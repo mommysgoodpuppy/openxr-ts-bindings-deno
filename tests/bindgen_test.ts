@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { generate, parseRegistry } from "../bindgen.ts";
 
-const REGISTRY = "research/OpenXR-SDK/specification/registry/xr.xml";
+const REGISTRY = new URL("../registry/xr.xml", import.meta.url);
 
 Deno.test("registry parser finds core and extension commands", async () => {
   const registry = parseRegistry(await Deno.readTextFile(REGISTRY));

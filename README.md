@@ -13,9 +13,10 @@ extension constants. Fixed-array constants, callback descriptors, opaque platfor
 by-value command structs are generated as part of the same pass; generation fails instead of
 silently emitting an invalid Deno FFI native type.
 
-Generated arrays and structs use the local `research/byte_type_C` fork through the
-`@denosaurs/byte-type` import mapping. Pointer fields use the small pointer codec in `runtime.ts`;
-struct layout, alignment, reading, and writing remain byte-type's responsibility.
+Generated arrays and structs use the `byte_type_C` fork through the `@denosaurs/byte-type` import
+mapping (pinned to a commit in `deno.json`; an importing project maps it to its own copy). Pointer
+fields use the small pointer codec in `runtime.ts`; struct layout, alignment, reading, and writing
+remain byte-type's responsibility.
 
 ## Generate
 
@@ -23,8 +24,8 @@ struct layout, alignment, reading, and writing remain byte-type's responsibility
 deno task bindgen
 ```
 
-By default the generator finds the SDK registry under `research/`. A standalone checkout can provide
-one explicitly:
+The generator reads the vendored `registry/xr.xml` (OpenXR 1.1.61, `Apache-2.0 OR MIT`). To move to
+a newer OpenXR, replace that file and regenerate. Another registry can be given explicitly:
 
 ```sh
 deno task bindgen -- --registry path/to/xr.xml
@@ -142,6 +143,11 @@ defaults. Use explicit overrides for semantic nonzero defaults such as identity 
 `OpenXR.StructBuffer.withOutput<T>()` pairs related pointer-sized output storage with the struct
 allocation without changing the generated function's explicit output parameter.
 
+`xrWaitFrame` blocks its thread. `await api.xrWaitFrameAsync(...)` waits on a Deno blocking thread
+instead, so the event loop keeps running; keep the buffers it points to referenced until it
+resolves. Only this command has an async form, because most others in the frame loop may use the
+graphics context, which is current on one thread.
+
 The loader defaults are `openxr_loader.dll` on Windows and `libopenxr_loader.so.1` on Linux. A
 custom path can be passed to the `OpenXR.OpenXRLoader` constructor.
 
@@ -152,16 +158,24 @@ deno task check
 deno task test
 deno task probe:headless
 deno task example:full-headless
+deno task example:overlay
 ```
 
-The tests parse the full Khronos registry, verify extension selection, and check important x64
-struct sizes and offsets against the C ABI. The headless probe uses the loader in the repository,
-enumerates its extensions and layers, negotiates the runtime's API version, creates an instance with
-`XR_MND_headless` when available, queries the HMD system, and creates and destroys a session without
-a graphics binding.
+The tests parse the full Khronos registry, verify extension selection, and compare the size and
+field offsets of every struct the C headers declare on this platform with what the C compiler
+reports (`OPENXR_INCLUDE` points at headers elsewhere; without a compiler or headers that test is
+skipped). The headless probe uses the system's OpenXR loader, enumerates its extensions and layers,
+negotiates the runtime's API version, creates an instance with `XR_MND_headless` when available,
+queries the HMD system, and creates and destroys a session without a graphics binding.
 
 [examples/full_headless_session.ts](./examples/full_headless_session.ts) intentionally stays close
 to the raw generated API. It exercises extension discovery, instance-version negotiation, system and
 view enumeration, a headless session, reference spaces, session-state events, frame timing,
 zero-layer submission, exit, and teardown. Its explicit allocations and repeated OpenXR two-call
 enumerations are retained as input for designing a separate user-level convenience library.
+
+[examples/overlay_session.ts](./examples/overlay_session.ts) (Linux) runs an `XR_EXTX_overlay`
+session with a transparent projection layer and a quad layer, drawn with OpenGL on a windowless EGL
+context. `--scene` runs an ordinary session for it to sit over. The runtime must support the overlay
+extension: Monado does, SteamVR does not. Monado accepts no frame calls in a headless session
+(`xrBeginFrame` returns `XR_ERROR_CALL_ORDER_INVALID`), so the full headless example stops there.

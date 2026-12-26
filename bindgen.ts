@@ -32,10 +32,14 @@ type EnumValue = {
   extends?: string;
 };
 
-const DEFAULT_REGISTRIES = [
-  "research/OpenXR-SDK/specification/registry/xr.xml",
-  "research/openxr_odin/xr.xml",
-];
+/** The vendored registry the checked-in bindings are generated from. */
+const DEFAULT_REGISTRY = new URL("./registry/xr.xml", import.meta.url);
+
+/**
+ * Commands that wait on the compositor and may be called off the graphics thread. They also get an
+ * `Async` form, so a worker keeps handling messages while it waits.
+ */
+const ASYNC_COMMANDS = new Set(["xrWaitFrame"]);
 
 function attrs(node: Node): Record<string, string> {
   return (node[":@"] ?? {}) as Record<string, string>;
@@ -254,19 +258,6 @@ function parseArgs(args: string[]) {
     } else throw new Error(`Unknown argument: ${arg}`);
   }
   return { registry, output, extensions, allExtensions };
-}
-
-async function findRegistry(explicit?: string): Promise<string> {
-  if (explicit) return explicit;
-  for (const candidate of DEFAULT_REGISTRIES) {
-    try {
-      await Deno.stat(candidate);
-      return candidate;
-    } catch (error) {
-      if (!(error instanceof Deno.errors.NotFound)) throw error;
-    }
-  }
-  throw new Error("xr.xml was not found; pass --registry path/to/xr.xml");
 }
 
 function integerValue(raw: string): number | bigint | undefined {
@@ -943,15 +934,29 @@ function generate(registry: ReturnType<typeof parseRegistry>, selectedOwners: Se
         `    if (this.instance === null) throw new Error("${name} requires OpenXRApi.forInstance(instance)");`,
       );
     }
+    const callArguments = `(${JSON.stringify(name)}, ${dispatch}${
+      parameters.length ? `, ${parameters.map((parameter) => parameter.safeName).join(", ")}` : ""
+    })`;
     lines.push(
-      `    return { command: ${JSON.stringify(name)}, code: this.loader.call(${
-        JSON.stringify(name)
-      }, ${dispatch}${
-        parameters.length ? `, ${parameters.map((parameter) => parameter.safeName).join(", ")}` : ""
-      }) };`,
+      `    return { command: ${JSON.stringify(name)}, code: this.loader.call${callArguments} };`,
       "  }",
       "",
     );
+    if (ASYNC_COMMANDS.has(name)) {
+      lines.push(
+        `  /** \`${name}\` on a Deno blocking thread. Keep the pointed-to buffers referenced until it resolves. */`,
+        `  async ${name}Async(${
+          parameters.map((parameter) => `${parameter.safeName}: ${commandParameterType(parameter)}`)
+            .join(", ")
+        }): Promise<OpenXRCallResult<${JSON.stringify(name)}>> {`,
+        `    if (this.instance === null) throw new Error("${name} requires OpenXRApi.forInstance(instance)");`,
+        `    return { command: ${
+          JSON.stringify(name)
+        }, code: await this.loader.callAsync${callArguments} };`,
+        "  }",
+        "",
+      );
+    }
   }
   lines.push(
     "}",
@@ -974,7 +979,7 @@ function generate(registry: ReturnType<typeof parseRegistry>, selectedOwners: Se
 
 if (import.meta.main) {
   const options = parseArgs(Deno.args);
-  const registryPath = await findRegistry(options.registry);
+  const registryPath = options.registry ?? DEFAULT_REGISTRY;
   const registry = parseRegistry(await Deno.readTextFile(registryPath));
   const owners = new Set(
     registry.requirements.filter((item) => item.owner.startsWith("XR_VERSION_")).map((item) =>
@@ -999,7 +1004,7 @@ if (import.meta.main) {
   if (!formatted.success) {
     console.warn(new TextDecoder().decode(formatted.stderr));
   }
-  console.log(`Generated ${options.output} from ${registryPath}`);
+  console.log(`Generated ${options.output} from ${options.registry ?? "registry/xr.xml"}`);
 }
 
 export { generate, parseRegistry };

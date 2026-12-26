@@ -76190,6 +76190,27 @@ export class OpenXRApi {
     };
   }
 
+  /** `xrWaitFrame` on a Deno blocking thread. Keep the pointed-to buffers referenced until it resolves. */
+  async xrWaitFrameAsync(
+    session: XrSession,
+    frameWaitInfo: Deno.PointerValue<XrFrameWaitInfo>,
+    frameState: Deno.PointerValue<XrFrameState>,
+  ): Promise<OpenXRCallResult<"xrWaitFrame">> {
+    if (this.instance === null) {
+      throw new Error("xrWaitFrame requires OpenXRApi.forInstance(instance)");
+    }
+    return {
+      command: "xrWaitFrame",
+      code: await this.loader.callAsync(
+        "xrWaitFrame",
+        this.instance,
+        session,
+        frameWaitInfo,
+        frameState,
+      ),
+    };
+  }
+
   /** [OpenXR reference](https://registry.khronos.org/OpenXR/specs/1.1/man/html/xrBeginFrame.html) */
   xrBeginFrame(
     session: XrSession,

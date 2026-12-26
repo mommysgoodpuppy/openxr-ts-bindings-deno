@@ -253,6 +253,29 @@ export class OpenXRLoader<C extends Record<string, CommandDefinition>> {
     >;
   }
 
+  /**
+   * Like `call`, on a Deno blocking thread, for commands that wait (`xrWaitFrame`). The caller must
+   * keep every pointed-to buffer referenced until the promise settles, and must not `close()` first.
+   * Never use it for commands that touch the graphics context: that is current on one thread only.
+   */
+  callAsync<K extends keyof C & string>(
+    name: K,
+    instance: Deno.PointerValue,
+    ...args: Parameters<Deno.UnsafeFnPointer<C[K]>["call"]>
+  ): Promise<ReturnType<Deno.UnsafeFnPointer<C[K]>["call"]>> {
+    const address = instance === null ? 0n : Deno.UnsafePointer.value(instance);
+    const key = `${address}:${name}:async`;
+    let fn = this.#cache.get(key);
+    if (fn === undefined) {
+      fn = new Deno.UnsafeFnPointer(
+        this.getProcAddress(name, instance) as Deno.PointerObject<any>,
+        { ...this.commands[name], nonblocking: true } as Deno.ForeignFunction,
+      ) as unknown as Callable;
+      this.#cache.set(key, fn);
+    }
+    return fn.call(...args);
+  }
+
   close(): void {
     this.#cache.clear();
     this.#library.close();

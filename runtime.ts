@@ -201,22 +201,83 @@ type Callable = {
   call(...args: any[]): any;
 };
 
+type Entrypoint = {
+  call(
+    instance: Deno.PointerValue,
+    name: Deno.PointerValue,
+    output: Deno.PointerValue,
+  ): number;
+  close(): void;
+};
+
+function openLoader(path: string | URL): Entrypoint {
+  const library = Deno.dlopen(path, { xrGetInstanceProcAddr: ENTRYPOINT_DEFINITION });
+  return {
+    call: (instance, name, output) =>
+      library.symbols.xrGetInstanceProcAddr(instance, name, output),
+    close: () => library.close(),
+  };
+}
+
+/** The loader's side of `xrNegotiateLoaderRuntimeInterface`, interface version 1. */
+function openRuntime(path: string | URL): Entrypoint {
+  const library = Deno.dlopen(path, {
+    xrNegotiateLoaderRuntimeInterface: { parameters: ["pointer", "pointer"], result: "i32" },
+  });
+  // XrNegotiateLoaderInfo: type, struct version, size, interface min/max, API min/max.
+  const info = new DataView(new ArrayBuffer(40));
+  info.setInt32(0, 1, true);
+  info.setUint32(4, 1, true);
+  info.setBigUint64(8, 40n, true);
+  info.setUint32(16, 1, true);
+  info.setUint32(20, 1, true);
+  info.setBigUint64(24, 1n << 48n, true);
+  info.setBigUint64(32, (1n << 48n) | (0x3ffn << 32n) | 0xffffffffn, true);
+  // XrNegotiateRuntimeRequest: type, struct version, size, interface, API, entry point.
+  const request = new DataView(new ArrayBuffer(40));
+  request.setInt32(0, 3, true);
+  request.setUint32(4, 1, true);
+  request.setBigUint64(8, 40n, true);
+  const result = library.symbols.xrNegotiateLoaderRuntimeInterface(
+    Deno.UnsafePointer.of(info),
+    Deno.UnsafePointer.of(request),
+  );
+  const address = request.getBigUint64(32, true);
+  if (result !== XR_SUCCESS || address === 0n) {
+    library.close();
+    throw new Error(`${path} refused the OpenXR loader interface (XrResult ${result})`);
+  }
+  const entrypoint = new Deno.UnsafeFnPointer(
+    Deno.UnsafePointer.create(address) as Deno.PointerObject<any>,
+    ENTRYPOINT_DEFINITION,
+  );
+  return {
+    call: (instance, name, output) => entrypoint.call(instance, name, output),
+    close: () => library.close(),
+  };
+}
+
 /** Dynamic OpenXR dispatcher. Commands are resolved through xrGetInstanceProcAddr. */
 export class OpenXRLoader<C extends Record<string, CommandDefinition>> {
-  readonly #library: Deno.DynamicLibrary<{ xrGetInstanceProcAddr: typeof ENTRYPOINT_DEFINITION }>;
+  readonly #entrypoint: Entrypoint;
   readonly #cache = new Map<string, Callable>();
 
   constructor(
     readonly commands: C,
     path: string | URL = defaultOpenXRLoaderPath(),
+    /**
+     * `path` is a runtime's own library, the `library_path` of its manifest, for systems without
+     * an OpenXR loader. No API layers are loaded then.
+     */
+    options: { runtime?: boolean } = {},
   ) {
-    this.#library = Deno.dlopen(path, { xrGetInstanceProcAddr: ENTRYPOINT_DEFINITION });
+    this.#entrypoint = options.runtime ? openRuntime(path) : openLoader(path);
   }
 
   getProcAddress(name: keyof C & string, instance: Deno.PointerValue = null): Deno.PointerObject {
     const encoded = cString(name);
     const output = new BigUint64Array(1);
-    const result = this.#library.symbols.xrGetInstanceProcAddr(
+    const result = this.#entrypoint.call(
       instance,
       Deno.UnsafePointer.of(encoded),
       Deno.UnsafePointer.of(output),
@@ -278,6 +339,6 @@ export class OpenXRLoader<C extends Record<string, CommandDefinition>> {
 
   close(): void {
     this.#cache.clear();
-    this.#library.close();
+    this.#entrypoint.close();
   }
 }

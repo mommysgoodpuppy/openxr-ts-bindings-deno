@@ -139,3 +139,9 @@ Deno.test("loader names are platform-correct", () => {
   assertEquals(defaultOpenXRLoaderPath("linux"), "libopenxr_loader.so.1");
   assertEquals(defaultOpenXRLoaderPath("darwin"), "libopenxr_loader.dylib");
 });
+
+Deno.test("a runtime library that is none is refused, not called", () => {
+  assertThrows(() =>
+    new OpenXR.OpenXRLoader(OpenXR.commandDefinitions, "libc.so.6", { runtime: true })
+  );
+});

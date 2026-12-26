@@ -149,7 +149,8 @@ resolves. Only this command has an async form, because most others in the frame 
 graphics context, which is current on one thread.
 
 The loader defaults are `openxr_loader.dll` on Windows and `libopenxr_loader.so.1` on Linux. A
-custom path can be passed to the `OpenXR.OpenXRLoader` constructor.
+custom path can be passed to the `OpenXR.OpenXRLoader` constructor. On a system without a loader, pass
+the runtime's own library (`library_path` of its manifest) and `{ runtime: true }`.
 
 ## Verify
 
